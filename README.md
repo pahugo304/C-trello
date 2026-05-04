@@ -98,7 +98,3 @@ Board 1--* Label
 Card *--* Label via CardLabel
 Card *--* User via CardAssignment
 ```
-
-## Notes soutenance
-
-Pour démontrer le temps réel, ouvrir deux navigateurs sur le frontend, se connecter avec le même compte, ouvrir le même board, puis créer/déplacer une carte. Les clients reçoivent les événements via SignalR.
