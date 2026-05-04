@@ -12,6 +12,9 @@ var builder = WebApplication.CreateBuilder(args);
 builder.Services.AddControllers();
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddScoped<WorkspaceService>();
+builder.Services.AddScoped<BoardService>();
+builder.Services.AddScoped<ListService>();
+builder.Services.AddScoped<CardService>();
 
 builder.Services.AddSwaggerGen(options =>
 {
@@ -112,6 +115,8 @@ if (app.Environment.IsDevelopment())
 }
 
 app.UseCors("AllowAll");
+app.UseDefaultFiles();
+app.UseStaticFiles();
 app.UseAuthentication();
 app.UseAuthorization();
 

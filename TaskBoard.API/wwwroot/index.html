@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>TaskBoard</title>
+  <script src="https://cdn.jsdelivr.net/npm/@microsoft/signalr@8.0.0/dist/browser/signalr.min.js"></script>
+  <style>
+    body{margin:0;font-family:Arial,sans-serif;background:#f4f5f7;color:#172b4d}.top{display:flex;gap:12px;align-items:center;padding:14px 18px;background:#0c66e4;color:white}.top input,.top button,.panel input,.panel button,.panel textarea,.panel select{padding:9px;border-radius:8px;border:1px solid #ccc}.top button,.panel button{cursor:pointer;border:0;background:#172b4d;color:white}.container{padding:18px}.panel{background:white;border-radius:12px;padding:14px;margin-bottom:16px;box-shadow:0 1px 4px #0002}.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}.boards button,.workspaces button{background:#e9f2ff;color:#172b4d;border:1px solid #99c2ff;margin:4px}.board{display:flex;gap:14px;overflow-x:auto;min-height:420px}.list{background:#ebecf0;border-radius:12px;width:285px;min-width:285px;padding:10px}.list h3{margin:4px 0 10px}.cards{min-height:80px}.card{background:white;border-radius:10px;padding:10px;margin:8px 0;box-shadow:0 1px 3px #0003;cursor:grab}.card small{display:block;color:#667;margin-top:6px}.drop{outline:3px dashed #0c66e4}.hidden{display:none}.muted{color:#667}.danger{background:#c9372c!important}.success{background:#1f845a!important}.modal{position:fixed;inset:0;background:#0008;display:flex;align-items:center;justify-content:center}.modal.hidden{display:none}.modalbox{background:white;border-radius:12px;padding:18px;width:min(560px,92vw)}
+  </style>
+</head>
+<body>
+  <div class="top"><strong>TaskBoard</strong><span id="status">Non connecté</span><button onclick="logout()">Déconnexion</button><a style="color:white" href="/swagger">Swagger</a></div>
+  <div class="container">
+    <div class="panel" id="authPanel">
+      <h2>Connexion / inscription</h2>
+      <div class="row"><input id="username" placeholder="username"><input id="email" placeholder="email"><input id="password" placeholder="password" type="password"><button onclick="register()">Register</button><button onclick="login()">Login</button></div>
+    </div>
+    <div class="panel">
+      <h2>Workspaces</h2>
+      <div class="row"><input id="workspaceName" placeholder="Nom workspace"><button onclick="createWorkspace()">Créer workspace</button></div>
+      <div id="workspaces" class="workspaces"></div>
+    </div>
+    <div class="panel" id="boardPanel">
+      <h2>Boards <span id="currentWorkspace" class="muted"></span></h2>
+      <div class="row"><input id="boardTitle" placeholder="Titre board"><button onclick="createBoard()">Créer board</button></div>
+      <div id="boards" class="boards"></div>
+    </div>
+    <div class="panel">
+      <h2 id="boardTitleView">Board</h2>
+      <div class="row"><input id="listTitle" placeholder="Titre liste"><button onclick="createList()">Créer liste</button></div>
+      <div id="kanban" class="board"></div>
+    </div>
+  </div>
+  <div id="cardModal" class="modal hidden"><div class="modalbox"><h2>Détail carte</h2><input id="modalTitle" style="width:96%"><br><br><textarea id="modalDesc" rows="5" style="width:96%" placeholder="Description"></textarea><br><br><input id="modalDue" type="datetime-local"><br><br><button onclick="saveCard()">Sauver</button> <button onclick="closeModal()">Fermer</button><h3>Commentaire</h3><div class="row"><input id="commentText" placeholder="Commentaire"><button onclick="addComment()">Ajouter</button></div><div id="comments"></div></div></div>
+<script>
+const api='';let token=localStorage.getItem('token')||'';let currentWorkspaceId=localStorage.getItem('workspaceId')||'';let currentBoardId=localStorage.getItem('boardId')||'';let currentCard=null;let connection=null;
+function headers(){return {'Content-Type':'application/json','Authorization':'Bearer '+token}}
+async function request(url,opt={}){opt.headers={...(opt.headers||{}),...(token?headers():{'Content-Type':'application/json'})};let r=await fetch(api+url,opt);if(!r.ok){alert(await r.text());throw new Error(r.status)}return r.status===204?null:await r.json()}
+function setStatus(){document.getElementById('status').textContent=token?'Connecté':'Non connecté'}setStatus();
+async function register(){const r=await request('/api/Auth/register',{method:'POST',body:JSON.stringify({username:username.value,email:email.value,password:password.value})});token=r.accessToken;localStorage.setItem('token',token);setStatus();loadWorkspaces()}
+async function login(){const r=await request('/api/Auth/login',{method:'POST',body:JSON.stringify({email:email.value,password:password.value})});token=r.accessToken;localStorage.setItem('token',token);setStatus();loadWorkspaces()}
+function logout(){localStorage.clear();token='';location.reload()}
+async function createWorkspace(){await request('/api/Workspace',{method:'POST',body:JSON.stringify({name:workspaceName.value})});workspaceName.value='';loadWorkspaces()}
+async function loadWorkspaces(){if(!token)return;const data=await request('/api/Workspace');workspaces.innerHTML=data.map(w=>`<button onclick="selectWorkspace(${w.id},'${escapeHtml(w.name)}')">${escapeHtml(w.name)}</button>`).join('');if(currentWorkspaceId)loadBoards()}
+function selectWorkspace(id,name){currentWorkspaceId=id;localStorage.setItem('workspaceId',id);currentWorkspace.textContent='('+name+')';loadBoards()}
+async function createBoard(){await request(`/api/workspaces/${currentWorkspaceId}/boards`,{method:'POST',body:JSON.stringify({title:boardTitle.value})});boardTitle.value='';loadBoards()}
+async function loadBoards(){if(!currentWorkspaceId)return;const data=await request(`/api/workspaces/${currentWorkspaceId}/boards`);boards.innerHTML=data.map(b=>`<button onclick="selectBoard(${b.id},'${escapeHtml(b.title)}')">${escapeHtml(b.title)}</button>`).join('');}
+function selectBoard(id,title){currentBoardId=id;localStorage.setItem('boardId',id);boardTitleView.textContent=title;connectHub();loadBoard()}
+async function createList(){await request(`/api/boards/${currentBoardId}/lists`,{method:'POST',body:JSON.stringify({title:listTitle.value})});listTitle.value='';loadBoard()}
+async function loadBoard(){if(!currentBoardId)return;const lists=await request(`/api/boards/${currentBoardId}`);kanban.innerHTML=lists.map(l=>`<div class="list" draggable="true" ondragstart="dragList(event,${l.id})" ondragover="allowDrop(event)" ondrop="dropCard(event,${l.id})"><h3>${escapeHtml(l.title)}</h3><div class="cards" id="list-${l.id}">${l.cards.map(c=>cardHtml(c)).join('')}</div><div class="row"><input id="newcard-${l.id}" placeholder="Nouvelle carte"><button onclick="createCard(${l.id})">+</button></div></div>`).join('')}
+function cardHtml(c){return `<div class="card" draggable="true" ondragstart="dragCard(event,${c.id})" onclick="openCard(${c.id})"><strong>${escapeHtml(c.title)}</strong>${c.dueDate?`<small>Échéance: ${new Date(c.dueDate).toLocaleString()}</small>`:''}</div>`}
+async function createCard(listId){const input=document.getElementById('newcard-'+listId);await request(`/api/lists/${listId}/cards`,{method:'POST',body:JSON.stringify({title:input.value})});input.value='';loadBoard()}
+function allowDrop(ev){ev.preventDefault()}function dragCard(ev,id){ev.dataTransfer.setData('cardId',id);ev.stopPropagation()}function dragList(ev,id){ev.dataTransfer.setData('listId',id)}
+async function dropCard(ev,listId){ev.preventDefault();const cardId=ev.dataTransfer.getData('cardId');if(cardId){await request('/api/cards/move',{method:'PUT',body:JSON.stringify({cardId:+cardId,targetListId:listId,newPosition:999})});loadBoard()}}
+async function openCard(id){currentCard=id;const c=await request(`/api/cards/${id}`);modalTitle.value=c.title;modalDesc.value=c.description||'';modalDue.value=c.dueDate?c.dueDate.substring(0,16):'';comments.innerHTML=c.comments.map(x=>`<p><b>${escapeHtml(x.authorUsername)}</b>: ${escapeHtml(x.content)}</p>`).join('');cardModal.classList.remove('hidden')}
+function closeModal(){cardModal.classList.add('hidden')}
+async function saveCard(){await request(`/api/cards/${currentCard}`,{method:'PUT',body:JSON.stringify({title:modalTitle.value,description:modalDesc.value,dueDate:modalDue.value?new Date(modalDue.value).toISOString():null})});closeModal();loadBoard()}
+async function addComment(){await request(`/api/cards/${currentCard}/comments`,{method:'POST',body:JSON.stringify({content:commentText.value})});commentText.value='';openCard(currentCard)}
+function connectHub(){if(!currentBoardId||!token||typeof signalR==='undefined')return;if(connection)connection.stop();connection=new signalR.HubConnectionBuilder().withUrl('/boardHub',{accessTokenFactory:()=>token}).withAutomaticReconnect().build();['CardCreated','CardMoved','CardUpdated','CardDeleted','ListCreated','ListUpdated','ListDeleted','ListReordered','CommentAdded'].forEach(e=>connection.on(e,()=>loadBoard()));connection.start().then(()=>connection.invoke('JoinBoardGroup',String(currentBoardId))).catch(console.error)}
+function escapeHtml(s){return String(s||'').replace(/[&<>'"]/g,m=>({'&':'&amp;','<':'&lt;','>':'&gt;',"'":'&#39;','"':'&quot;'}[m]))}
+loadWorkspaces();if(currentBoardId){connectHub();loadBoard()}
+</script>
+</body>
+</html>
